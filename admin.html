@@ -315,8 +315,21 @@
           <div style="align-self:flex-end"><button class="btn ghost" onclick="closePayroll()">2) ปิดงวด</button></div>
           <div style="align-self:flex-end"><button class="btn ghost" onclick="makeSlips()">3) สร้างสลิป PDF ทั้งหมด</button></div>
         </div>
-        <p class="muted">คำนวณจากเวลาทำงานจริง: ขาดงาน / มาสาย / ลา / OT ที่อนุมัติแล้ว / ทำงานวันหยุด · ช่อง "(กรอกเอง)" แก้ในชีต Payroll ได้ ยอดรวมจะอัปเดตเอง แล้วค่อยสร้างสลิป · ปิดงวดแล้วพนักงานจะเห็นสรุปในหน้าประวัติ</p>
+        <p class="muted">คำนวณจากเวลาทำงานจริง: ขาดงาน / มาสาย / ลา / OT ที่อนุมัติแล้ว / ทำงานวันหยุด · เงินเพิ่มพิเศษ / เบิกล่วงหน้า / หักอื่นๆ กดปุ่ม <b>✏️ ปรับยอด</b> หน้าชื่อพนักงานในตารางด้านล่าง · ปิดงวดแล้วพนักงานจะเห็นสรุปในหน้าประวัติ</p>
+        <div id="payStatus"></div>
         <div id="payWarn"></div>
+      </div>
+      <div class="card hide" id="payEdit">
+        <h3 style="margin-top:0">✏️ ปรับยอด — <span id="peName"></span></h3>
+        <p class="muted" style="margin-top:0">งวด <span id="peMonth"></span> · ใส่เป็นตัวเลข (บาท) เว้นว่าง = 0 · ยอดรวมและเงินได้สุทธิจะคำนวณใหม่ทันที</p>
+        <div class="row">
+          <div><label>➕ เงินได้อื่น (OT พิเศษ / โบนัส / ค่าคอม)</label><input id="peOther" inputmode="decimal" placeholder="0"></div>
+          <div><label>➖ หักอื่นๆ (เบิกล่วงหน้า / ค่าเสียหาย)</label><input id="peDeduct" inputmode="decimal" placeholder="0"></div>
+          <div><label>➖ ภาษีหัก ณ ที่จ่าย</label><input id="peTax" inputmode="decimal" placeholder="0"></div>
+        </div>
+        <div style="margin-top:8px"><label>หมายเหตุ (แสดงในสลิปของพนักงาน)</label><input id="peNote" maxlength="300" placeholder="เช่น เบิกล่วงหน้า 15 พ.ย. 69 = 4,500"></div>
+        <div id="pePreview" class="muted" style="margin-top:8px"></div>
+        <div class="row" style="margin-top:10px"><button class="btn" onclick="savePayEdit()">บันทึก</button><button class="btn ghost" onclick="$('payEdit').classList.add('hide')">ยกเลิก</button></div>
       </div>
       <div class="card"><div class="tscroll" id="payTable"><p class="muted">—</p></div></div>
       <div id="slipBox" class="hide">
@@ -359,7 +372,7 @@
     ['พื้นที่ & รูปถ่าย', ['SHOP_LAT', 'SHOP_LNG', 'GEOFENCE_RADIUS_M', 'ACCURACY_FLAG_M', 'PHOTO_REQUIRED', 'PHOTO_RETENTION_DAYS', 'FACE_VERIFY']],
     ['ทดลองงาน & วันลา', ['PROBATION_DAYS', 'QUOTA_VACATION', 'QUOTA_PERSONAL', 'QUOTA_SICK', 'LEAVE_APPROVAL_OVER_DAYS', 'SICK_BACKDATE_DAYS', 'COMP_EXPIRE_DAYS', 'COMP_FOR_HOLIDAY_ON_OFFDAY']],
     ['การแจ้งเตือน LINE & PDPA', ['PUSH_EMPLOYEE_UPDATES', 'PUSH_ADMIN_ALERTS', 'PUSH_DAILY_SUMMARY', 'PDPA_VERSION', 'PDPA_EFFECTIVE_DATE', 'PDPA_CONTACT_EMAIL', 'PDPA_CONTACT_PHONE', 'ADMIN_PASSCODE']],
-    ['เงินเดือน', ['WORK_HOURS_PER_DAY', 'PAY_DAYS_DIVISOR', 'OT_RATE', 'OT_HOLIDAY_RATE', 'OFFDAY_WORK_RATE', 'ABSENT_DEDUCT', 'LATE_DEDUCT_MODE', 'ATTENDANCE_BONUS', 'ATTENDANCE_BONUS_MAX_LATE', 'SSO_RATE_PCT', 'SSO_WAGE_MIN', 'SSO_WAGE_MAX']],
+    ['เงินเดือน', ['WORK_HOURS_PER_DAY', 'PAY_DAYS_DIVISOR', 'OT_RATE', 'OT_HOLIDAY_RATE', 'OFFDAY_WORK_RATE', 'ABSENT_DEDUCT', 'LATE_DEDUCT_MODE', 'ATTENDANCE_BONUS', 'ATTENDANCE_BONUS_MAX_LATE', 'ATTENDANCE_BONUS_VOID_LEAVE', 'SSO_RATE_PCT', 'SSO_WAGE_MIN', 'SSO_WAGE_MAX']],
     ['ข้อมูลบริษัท & ผู้ลงนามเอกสาร', ['COMPANY_NAME', 'COMPANY_NAME_EN', 'COMPANY_TAX_ID', 'COMPANY_ADDRESS', 'COMPANY_ADDRESS_EN', 'SIGNER_NAME', 'SIGNER_NAME_EN', 'SIGNER_TITLE', 'SIGNER_TITLE_EN', 'SIGNATURE_FILE_ID', 'HR_CONTACT']],
     ['ลิงก์ระบบ & ข้อมูลร้าน', ['SITE_URL', 'LIFF_ID', 'WEB_APP_URL', 'SHOP_NAME', 'LINE_OA_NAME', 'EMP_ID_PREFIX']]
   ];
@@ -557,12 +570,46 @@
   async function exportReport() { await act('กำลังส่งออก…', async () => { const r = await run('adminExportReport', TOK, $('repMonth').value); toast('สร้างชีต "' + r.sheet + '" แล้ว', 'ok'); window.open(r.url, '_blank'); }); }
 
   // ---------- payroll ----------
-  const PAY_COLS = ['EmpID', 'ชื่อ', 'เงินเดือน', 'วันมาทำงาน', 'มาสาย(ครั้ง)', 'ขาดงาน(วัน)', 'OT ปกติ(ชม.)', 'OT วันหยุด(ชม.)', 'เงินเดือนตามสัดส่วน', 'หักขาดงาน', 'หักมาสาย', 'ค่าล่วงเวลา', 'ค่าทำงานวันหยุด', 'เบี้ยขยัน', 'เงินได้อื่น(กรอกเอง)', 'รวมเงินได้', 'ประกันสังคม', 'ภาษีหัก ณ ที่จ่าย(กรอกเอง)', 'หักอื่นๆ(กรอกเอง)', 'เงินได้สุทธิ', 'สถานะงวด'];
+  const PAY_COLS = ['EmpID', 'ชื่อ', 'เงินเดือน', 'วันมาทำงาน', 'มาสาย(ครั้ง)', 'ขาดงาน(วัน)', 'OT ปกติ(ชม.)', 'OT วันหยุด(ชม.)', 'เงินเดือนตามสัดส่วน', 'หักขาดงาน', 'หักมาสาย', 'ค่าล่วงเวลา', 'ค่าทำงานวันหยุด', 'เบี้ยขยัน', 'เงินได้อื่น(กรอกเอง)', 'รวมเงินได้', 'ประกันสังคม', 'ภาษีหัก ณ ที่จ่าย(กรอกเอง)', 'หักอื่นๆ(กรอกเอง)', 'เงินได้สุทธิ', 'หมายเหตุ(กรอกเอง)', 'สถานะงวด'];
   const MONEY = /เงิน|หัก|ค่า|เบี้ย|รวม|ประกัน|ภาษี/;
   function renderPay(rows) {
     PAY = rows;
-    $('payTable').innerHTML = rows.length ? '<table><tr>' + PAY_COLS.map(c => `<th>${esc(c)}</th>`).join('') + '<th></th></tr>' + rows.map((r, i) => '<tr>' + PAY_COLS.map(c =>
-      `<td>${MONEY.test(c) && c !== 'ชื่อ' && typeof r[c] === 'number' ? fmt(r[c]) : esc(r[c])}</td>`).join('') + `<td style="white-space:nowrap"><button class="btn sm ghost" onclick="showSlip(${i})">ดูสลิป</button> <button class="btn sm ghost" onclick="oneSlip(${i})">PDF</button></td></tr>`).join('') + '</table>' : '<p class="muted">ยังไม่มีข้อมูลงวดนี้</p>';
+    $('payEdit').classList.add('hide');
+    const closed = rows.length && rows.every(r => String(r['สถานะงวด']) === 'ปิดงวด');
+    $('payStatus').innerHTML = !rows.length ? '' : closed
+      ? `<div class="notice">🔒 งวดนี้ <b>ปิดงวดแล้ว</b> — พนักงานเห็นยอดแล้ว · ต้องการแก้ไข <button class="btn sm ghost" onclick="reopenPayroll()">เปิดงวดเพื่อแก้ไข</button></div>`
+      : `<div class="notice" style="background:#e3f1e7;border-color:#bfe0c9;color:var(--ok)">✏️ งวดนี้เป็น <b>ร่าง</b> — ปรับยอดได้ พนักงานยังไม่เห็นจนกว่าจะกด "ปิดงวด"</div>`;
+    $('payTable').innerHTML = rows.length ? '<table><tr><th></th>' + PAY_COLS.map(c => `<th>${esc(c)}</th>`).join('') + '</tr>' + rows.map((r, i) => `<tr><td style="white-space:nowrap">${String(r['สถานะงวด']) === 'ปิดงวด' ? '' : `<button class="btn sm" onclick="editPay(${i})">✏️ ปรับยอด</button><br>`}<button class="btn sm ghost" onclick="showSlip(${i})">ดูสลิป</button> <button class="btn sm ghost" onclick="oneSlip(${i})">PDF</button></td>` + PAY_COLS.map(c =>
+      `<td>${MONEY.test(c) && c !== 'ชื่อ' && typeof r[c] === 'number' ? fmt(r[c]) : esc(r[c])}</td>`).join('') + '</tr>').join('') + '</table>' : '<p class="muted">ยังไม่มีข้อมูลงวดนี้</p>';
+  }
+  let PE = -1;
+  const numv = v => { const n = Number(String(v == null ? '' : v).replace(/[,\s]/g, '')); return isFinite(n) ? n : 0; };
+  function editPay(i) {
+    PE = i; const r = PAY[i];
+    $('peName').textContent = r['ชื่อ']; $('peMonth').textContent = r['เดือน'];
+    $('peOther').value = r['เงินได้อื่น(กรอกเอง)'] || ''; $('peDeduct').value = r['หักอื่นๆ(กรอกเอง)'] || '';
+    $('peTax').value = r['ภาษีหัก ณ ที่จ่าย(กรอกเอง)'] || ''; $('peNote').value = r['หมายเหตุ(กรอกเอง)'] || '';
+    $('payEdit').classList.remove('hide'); previewPay(); $('payEdit').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function previewPay() {
+    if (PE < 0) return; const r = PAY[PE];
+    const base = numv(r['รวมเงินได้']) - numv(r['เงินได้อื่น(กรอกเอง)']);
+    const dedBase = numv(r['รวมรายการหัก']) - numv(r['หักอื่นๆ(กรอกเอง)']) - numv(r['ภาษีหัก ณ ที่จ่าย(กรอกเอง)']);
+    const net = base + numv($('peOther').value) - dedBase - numv($('peDeduct').value) - numv($('peTax').value);
+    $('pePreview').innerHTML = `เงินได้สุทธิเดิม <b>${fmt(r['เงินได้สุทธิ'])}</b> → หลังปรับ <b style="color:var(--olive)">${fmt(net)}</b> บาท` + (net < 0 ? ' <span class="pill bad">ติดลบ ตรวจยอดอีกครั้ง</span>' : '');
+  }
+  ['peOther', 'peDeduct', 'peTax'].forEach(id => $(id).addEventListener('input', previewPay));
+  async function savePayEdit() {
+    if (PE < 0) return; const r = PAY[PE];
+    if ((numv($('peDeduct').value) || numv($('peOther').value)) && !$('peNote').value.trim()) return toast('กรุณาใส่หมายเหตุ เพื่อให้พนักงานรู้ว่าเป็นรายการอะไร', 'bad');
+    await act('กำลังบันทึก…', async () => {
+      const res = await run('adminSetPayManual', TOK, r['เดือน'], String(r.EmpID), { other: $('peOther').value, deduct: $('peDeduct').value, tax: $('peTax').value, note: $('peNote').value });
+      renderPay(res.rows); toast('บันทึกแล้ว — ' + r['ชื่อ'], 'ok');
+    });
+  }
+  async function reopenPayroll() {
+    if (!confirm('เปิดงวด ' + $('payMonth').value + ' กลับเป็น "ร่าง" เพื่อแก้ไข?\nแก้เสร็จแล้วอย่าลืมกด "ปิดงวด" อีกครั้ง')) return;
+    await act('กำลังเปิดงวด…', async () => { const res = await run('adminReopenPayroll', TOK, $('payMonth').value); renderPay(res.rows); toast('เปิดงวดแล้ว แก้ไขได้', 'ok'); });
   }
   async function runPayroll() {
     await act('กำลังคำนวณเงินเดือน…', async () => {
@@ -573,7 +620,7 @@
     });
   }
   async function loadPayroll() { await act('กำลังโหลด…', async () => { renderPay(await run('adminGetPayroll', TOK, $('payMonth').value)); }); }
-  async function closePayroll() { if (!confirm('ปิดงวด ' + $('payMonth').value + '? หลังปิดจะคำนวณใหม่ไม่ได้ (ยกเว้นแก้ในชีต)')) return; await act('กำลังปิดงวด…', async () => { await run('adminClosePayroll', TOK, $('payMonth').value); await loadPayroll(); toast('ปิดงวดแล้ว', 'ok'); }); }
+  async function closePayroll() { if (!confirm('ปิดงวด ' + $('payMonth').value + '? พนักงานจะเห็นยอดและขอสลิปได้ (ถ้าต้องแก้ภายหลัง กด "เปิดงวดเพื่อแก้ไข")')) return; await act('กำลังปิดงวด…', async () => { await run('adminClosePayroll', TOK, $('payMonth').value); await loadPayroll(); toast('ปิดงวดแล้ว', 'ok'); }); }
   async function makeSlips() { await act('กำลังสร้างสลิป PDF (อาจใช้เวลาสักครู่)…', async () => { const r = await run('adminMakePayslips', TOK, $('payMonth').value, ''); toast('สร้างสลิป ' + r.files.length + ' ไฟล์', 'ok'); window.open(r.folderUrl, '_blank'); }); }
   async function oneSlip(i) { await act('กำลังสร้าง PDF…', async () => { const r = await run('adminMakePayslips', TOK, $('payMonth').value, String(PAY[i].EmpID)); window.open(r.files[0].url, '_blank'); }); }
   function showSlip(i) {
