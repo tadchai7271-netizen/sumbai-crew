@@ -322,9 +322,14 @@
       <div class="card hide" id="payEdit">
         <h3 style="margin-top:0">✏️ ปรับยอด — <span id="peName"></span></h3>
         <p class="muted" style="margin-top:0">งวด <span id="peMonth"></span> · ใส่เป็นตัวเลข (บาท) เว้นว่าง = 0 · ยอดรวมและเงินได้สุทธิจะคำนวณใหม่ทันที</p>
+        <div id="peBonusHint" class="notice" style="margin:6px 0 10px"></div>
         <div class="row">
+          <div><label>➕ เบี้ยขยัน <button type="button" class="btn sm ghost" id="peBonusFill" onclick="fillBonus()">ใส่ตามอัตรา</button></label><input id="peBonus" inputmode="decimal" placeholder="0"></div>
           <div><label>➕ เงินได้อื่น (OT พิเศษ / โบนัส / ค่าคอม)</label><input id="peOther" inputmode="decimal" placeholder="0"></div>
-          <div><label>➖ หักอื่นๆ (เบิกล่วงหน้า / ค่าเสียหาย)</label><input id="peDeduct" inputmode="decimal" placeholder="0"></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <div><label>➖ เบิกเงินล่วงหน้า (จ่ายไปแล้วระหว่างเดือน)</label><input id="peAdvance" inputmode="decimal" placeholder="0"></div>
+          <div><label>➖ หักอื่นๆ (ค่าเสียหาย / เรียกคืน)</label><input id="peDeduct" inputmode="decimal" placeholder="0"></div>
           <div><label>➖ ภาษีหัก ณ ที่จ่าย</label><input id="peTax" inputmode="decimal" placeholder="0"></div>
         </div>
         <div style="margin-top:8px"><label>หมายเหตุ (แสดงในสลิปของพนักงาน)</label><input id="peNote" maxlength="300" placeholder="เช่น เบิกล่วงหน้า 15 พ.ย. 69 = 4,500"></div>
@@ -372,7 +377,7 @@
     ['พื้นที่ & รูปถ่าย', ['SHOP_LAT', 'SHOP_LNG', 'GEOFENCE_RADIUS_M', 'ACCURACY_FLAG_M', 'PHOTO_REQUIRED', 'PHOTO_RETENTION_DAYS', 'FACE_VERIFY']],
     ['ทดลองงาน & วันลา', ['PROBATION_DAYS', 'QUOTA_VACATION', 'QUOTA_PERSONAL', 'QUOTA_SICK', 'LEAVE_APPROVAL_OVER_DAYS', 'SICK_BACKDATE_DAYS', 'COMP_EXPIRE_DAYS', 'COMP_FOR_HOLIDAY_ON_OFFDAY']],
     ['การแจ้งเตือน LINE & PDPA', ['PUSH_EMPLOYEE_UPDATES', 'PUSH_ADMIN_ALERTS', 'PUSH_DAILY_SUMMARY', 'PDPA_VERSION', 'PDPA_EFFECTIVE_DATE', 'PDPA_CONTACT_EMAIL', 'PDPA_CONTACT_PHONE', 'ADMIN_PASSCODE']],
-    ['เงินเดือน', ['WORK_HOURS_PER_DAY', 'PAY_DAYS_DIVISOR', 'OT_RATE', 'OT_HOLIDAY_RATE', 'OFFDAY_WORK_RATE', 'ABSENT_DEDUCT', 'LATE_DEDUCT_MODE', 'ATTENDANCE_BONUS', 'ATTENDANCE_BONUS_MAX_LATE', 'ATTENDANCE_BONUS_VOID_LEAVE', 'SSO_RATE_PCT', 'SSO_WAGE_MIN', 'SSO_WAGE_MAX']],
+    ['เงินเดือน', ['WORK_HOURS_PER_DAY', 'PAY_DAYS_DIVISOR', 'OT_RATE', 'OT_HOLIDAY_RATE', 'OFFDAY_WORK_RATE', 'ABSENT_DEDUCT', 'LATE_DEDUCT_MODE', 'ATTENDANCE_BONUS', 'ATTENDANCE_BONUS_MODE', 'ATTENDANCE_BONUS_MAX_LATE', 'ATTENDANCE_BONUS_VOID_LEAVE', 'SSO_RATE_PCT', 'SSO_WAGE_MIN', 'SSO_WAGE_MAX']],
     ['ข้อมูลบริษัท & ผู้ลงนามเอกสาร', ['COMPANY_NAME', 'COMPANY_NAME_EN', 'COMPANY_TAX_ID', 'COMPANY_ADDRESS', 'COMPANY_ADDRESS_EN', 'SIGNER_NAME', 'SIGNER_NAME_EN', 'SIGNER_TITLE', 'SIGNER_TITLE_EN', 'SIGNATURE_FILE_ID', 'HR_CONTACT']],
     ['ลิงก์ระบบ & ข้อมูลร้าน', ['SITE_URL', 'LIFF_ID', 'WEB_APP_URL', 'SHOP_NAME', 'LINE_OA_NAME', 'EMP_ID_PREFIX']]
   ];
@@ -570,7 +575,7 @@
   async function exportReport() { await act('กำลังส่งออก…', async () => { const r = await run('adminExportReport', TOK, $('repMonth').value); toast('สร้างชีต "' + r.sheet + '" แล้ว', 'ok'); window.open(r.url, '_blank'); }); }
 
   // ---------- payroll ----------
-  const PAY_COLS = ['EmpID', 'ชื่อ', 'เงินเดือน', 'วันมาทำงาน', 'มาสาย(ครั้ง)', 'ขาดงาน(วัน)', 'OT ปกติ(ชม.)', 'OT วันหยุด(ชม.)', 'เงินเดือนตามสัดส่วน', 'หักขาดงาน', 'หักมาสาย', 'ค่าล่วงเวลา', 'ค่าทำงานวันหยุด', 'เบี้ยขยัน', 'เงินได้อื่น(กรอกเอง)', 'รวมเงินได้', 'ประกันสังคม', 'ภาษีหัก ณ ที่จ่าย(กรอกเอง)', 'หักอื่นๆ(กรอกเอง)', 'เงินได้สุทธิ', 'หมายเหตุ(กรอกเอง)', 'สถานะงวด'];
+  const PAY_COLS = ['EmpID', 'ชื่อ', 'เงินเดือน', 'วันมาทำงาน', 'มาสาย(ครั้ง)', 'ขาดงาน(วัน)', 'OT ปกติ(ชม.)', 'OT วันหยุด(ชม.)', 'เงินเดือนตามสัดส่วน', 'หักขาดงาน', 'หักมาสาย', 'ค่าล่วงเวลา', 'ค่าทำงานวันหยุด', 'เบี้ยขยัน', 'เงินได้อื่น(กรอกเอง)', 'รวมเงินได้', 'ประกันสังคม', 'ภาษีหัก ณ ที่จ่าย(กรอกเอง)', 'หักอื่นๆ(กรอกเอง)', 'เบิกล่วงหน้า(กรอกเอง)', 'เงินได้สุทธิ', 'เกณฑ์เบี้ยขยัน', 'หมายเหตุ(กรอกเอง)', 'สถานะงวด'];
   const MONEY = /เงิน|หัก|ค่า|เบี้ย|รวม|ประกัน|ภาษี/;
   function renderPay(rows) {
     PAY = rows;
@@ -588,22 +593,30 @@
     PE = i; const r = PAY[i];
     $('peName').textContent = r['ชื่อ']; $('peMonth').textContent = r['เดือน'];
     $('peOther').value = r['เงินได้อื่น(กรอกเอง)'] || ''; $('peDeduct').value = r['หักอื่นๆ(กรอกเอง)'] || '';
+    $('peAdvance').value = r['เบิกล่วงหน้า(กรอกเอง)'] || ''; $('peBonus').value = bonusManual() ? (r['เบี้ยขยัน(กรอกเอง)'] || '') : (r['เบี้ยขยัน'] || '');
+    $('peBonus').disabled = !bonusManual(); $('peBonusFill').classList.toggle('hide', !bonusManual());
+    const crit = String(r['เกณฑ์เบี้ยขยัน'] || '');
+    $('peBonusHint').innerHTML = (bonusManual() ? 'เบี้ยขยันกรอกเอง · ' : 'เบี้ยขยันระบบคิดให้อัตโนมัติ · ') + 'เกณฑ์ (ขาด / ลา / มาสาย): ' + (crit ? `<b>${esc(crit)}</b>` : '<span class="muted">กด "คำนวณเงินเดือน" ใหม่เพื่อดูเกณฑ์</span>') +
+      ` · มาทำงาน ${esc(r['วันมาทำงาน'])}/${esc(r['วันทำงานตามตาราง'])} วัน · สาย ${esc(r['มาสาย(ครั้ง)'])} ครั้ง · ขาด ${esc(r['ขาดงาน(วัน)'])} วัน`;
     $('peTax').value = r['ภาษีหัก ณ ที่จ่าย(กรอกเอง)'] || ''; $('peNote').value = r['หมายเหตุ(กรอกเอง)'] || '';
     $('payEdit').classList.remove('hide'); previewPay(); $('payEdit').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function previewPay() {
     if (PE < 0) return; const r = PAY[PE];
-    const base = numv(r['รวมเงินได้']) - numv(r['เงินได้อื่น(กรอกเอง)']);
-    const dedBase = numv(r['รวมรายการหัก']) - numv(r['หักอื่นๆ(กรอกเอง)']) - numv(r['ภาษีหัก ณ ที่จ่าย(กรอกเอง)']);
-    const net = base + numv($('peOther').value) - dedBase - numv($('peDeduct').value) - numv($('peTax').value);
+    const bonusNow = bonusManual() ? numv($('peBonus').value) : numv(r['เบี้ยขยัน']);
+    const base = numv(r['รวมเงินได้']) - numv(r['เงินได้อื่น(กรอกเอง)']) - numv(r['เบี้ยขยัน']);
+    const dedBase = numv(r['รวมรายการหัก']) - numv(r['หักอื่นๆ(กรอกเอง)']) - numv(r['ภาษีหัก ณ ที่จ่าย(กรอกเอง)']) - numv(r['เบิกล่วงหน้า(กรอกเอง)']);
+    const net = base + bonusNow + numv($('peOther').value) - dedBase - numv($('peDeduct').value) - numv($('peTax').value) - numv($('peAdvance').value);
     $('pePreview').innerHTML = `เงินได้สุทธิเดิม <b>${fmt(r['เงินได้สุทธิ'])}</b> → หลังปรับ <b style="color:var(--olive)">${fmt(net)}</b> บาท` + (net < 0 ? ' <span class="pill bad">ติดลบ ตรวจยอดอีกครั้ง</span>' : '');
   }
-  ['peOther', 'peDeduct', 'peTax'].forEach(id => $(id).addEventListener('input', previewPay));
+  ['peBonus', 'peOther', 'peDeduct', 'peTax', 'peAdvance'].forEach(id => $(id).addEventListener('input', previewPay));
+  function bonusManual() { const v = DATA && DATA.settings && DATA.settings.ATTENDANCE_BONUS_MODE; return String(v ? v.value : 'MANUAL').toUpperCase() !== 'AUTO'; }
+  function fillBonus() { const v = DATA && DATA.settings && DATA.settings.ATTENDANCE_BONUS; $('peBonus').value = v ? v.value : ''; previewPay(); }
   async function savePayEdit() {
     if (PE < 0) return; const r = PAY[PE];
-    if ((numv($('peDeduct').value) || numv($('peOther').value)) && !$('peNote').value.trim()) return toast('กรุณาใส่หมายเหตุ เพื่อให้พนักงานรู้ว่าเป็นรายการอะไร', 'bad');
+    if ((numv($('peDeduct').value) || numv($('peOther').value) || numv($('peAdvance').value)) && !$('peNote').value.trim()) return toast('กรุณาใส่หมายเหตุ เพื่อให้พนักงานรู้ว่าเป็นรายการอะไร', 'bad');
     await act('กำลังบันทึก…', async () => {
-      const res = await run('adminSetPayManual', TOK, r['เดือน'], String(r.EmpID), { other: $('peOther').value, deduct: $('peDeduct').value, tax: $('peTax').value, note: $('peNote').value });
+      const res = await run('adminSetPayManual', TOK, r['เดือน'], String(r.EmpID), { bonus: $('peBonus').value, advance: $('peAdvance').value, other: $('peOther').value, deduct: $('peDeduct').value, tax: $('peTax').value, note: $('peNote').value });
       renderPay(res.rows); toast('บันทึกแล้ว — ' + r['ชื่อ'], 'ok');
     });
   }
@@ -630,8 +643,8 @@
       <table><tr><td>รหัส</td><td>${esc(x.EmpID)}</td><td>ชื่อ</td><td>${esc(x['ชื่อ'])}</td></tr><tr><td>ตำแหน่ง</td><td>${esc(x['ตำแหน่ง'])}</td><td>มาทำงาน</td><td>${x['วันมาทำงาน']}/${x['วันทำงานตามตาราง']} วัน</td></tr>
       <tr><td>มาสาย</td><td>${x['มาสาย(ครั้ง)']} ครั้ง</td><td>ขาดงาน</td><td>${x['ขาดงาน(วัน)']} วัน</td></tr></table><br>
       <table><tr><th>รายการเงินได้</th><th style="text-align:right">บาท</th></tr>${line('เงินเดือน', fmt(x['เงินเดือนตามสัดส่วน']))}${line('ค่าล่วงเวลา', fmt(x['ค่าล่วงเวลา']))}${line('ค่าทำงานวันหยุด', fmt(x['ค่าทำงานวันหยุด']))}${line('เบี้ยขยัน', fmt(x['เบี้ยขยัน']))}${line('เงินได้อื่น', fmt(x['เงินได้อื่น(กรอกเอง)']))}${line('หักขาดงาน', '-' + fmt(x['หักขาดงาน']))}${line('หักมาสาย', '-' + fmt(x['หักมาสาย']))}<tr><th>รวมเงินได้</th><th style="text-align:right">${fmt(x['รวมเงินได้'])}</th></tr></table><br>
-      <table><tr><th>รายการหัก</th><th style="text-align:right">บาท</th></tr>${line('ประกันสังคม', fmt(x['ประกันสังคม']))}${line('ภาษีหัก ณ ที่จ่าย', fmt(x['ภาษีหัก ณ ที่จ่าย(กรอกเอง)']))}${line('หักอื่นๆ', fmt(x['หักอื่นๆ(กรอกเอง)']))}<tr><th>รวมรายการหัก</th><th style="text-align:right">${fmt(x['รวมรายการหัก'])}</th></tr></table>
-      <h2 style="text-align:right;color:var(--olive)">สุทธิ ${fmt(x['เงินได้สุทธิ'])} บาท</h2><br><div class="row"><div>ลงชื่อ ........................ ผู้จ่ายเงิน</div><div>ลงชื่อ ........................ ผู้รับเงิน</div></div>`;
+      <table><tr><th>รายการหัก</th><th style="text-align:right">บาท</th></tr>${line('ประกันสังคม', fmt(x['ประกันสังคม']))}${line('ภาษีหัก ณ ที่จ่าย', fmt(x['ภาษีหัก ณ ที่จ่าย(กรอกเอง)']))}${line('หักอื่นๆ', fmt(x['หักอื่นๆ(กรอกเอง)']))}${line('เบิกเงินล่วงหน้า (รับไปแล้ว)', fmt(x['เบิกล่วงหน้า(กรอกเอง)']))}<tr><th>รวมรายการหัก</th><th style="text-align:right">${fmt(x['รวมรายการหัก'])}</th></tr></table>
+      <h2 style="text-align:right;color:var(--olive)">สุทธิ (ยอดโอนสิ้นเดือน) ${fmt(x['เงินได้สุทธิ'])} บาท</h2><br><div class="row"><div>ลงชื่อ ........................ ผู้จ่ายเงิน</div><div>ลงชื่อ ........................ ผู้รับเงิน</div></div>`;
     $('slipBox').classList.remove('hide'); $('slipBox').scrollIntoView();
   }
 
