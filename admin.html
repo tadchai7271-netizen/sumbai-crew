@@ -139,7 +139,8 @@
     .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 97; padding: 16px; }
     .modal img { max-width: 100%; max-height: 80vh; border-radius: 12px; }
     .slip { max-width: 640px; margin: 0 auto; background: #fff; padding: 24px; border: 1px solid var(--line); border-radius: 12px; }
-    @media print { header.top, .tabs, .noprint { display: none !important; } .slip { border: none; } body { background: #fff; } }
+    @media print { header.top, .tabs, .noprint { display: none !important; } .slip { border: none; } body { background: #fff; }
+      body.printXfer #tPay > .card:not(#payTransfer), body.printXfer #slipBox, body.printXfer #payEdit { display: none !important; } }
   </style>
 </head>
 <body>
@@ -336,6 +337,7 @@
         <div id="pePreview" class="muted" style="margin-top:8px"></div>
         <div class="row" style="margin-top:10px"><button class="btn" onclick="savePayEdit()">บันทึก</button><button class="btn ghost" onclick="$('payEdit').classList.add('hide')">ยกเลิก</button></div>
       </div>
+      <div class="card hide" id="payTransfer"></div>
       <div class="card"><div class="tscroll" id="payTable"><p class="muted">—</p></div></div>
       <div id="slipBox" class="hide">
         <div class="row noprint" style="margin:8px 0"><button class="btn sm" onclick="window.print()">พิมพ์สลิปนี้</button><button class="btn sm ghost" onclick="$('slipBox').classList.add('hide')">ปิด</button></div>
@@ -577,8 +579,58 @@
   // ---------- payroll ----------
   const PAY_COLS = ['EmpID', 'ชื่อ', 'เงินเดือน', 'วันมาทำงาน', 'มาสาย(ครั้ง)', 'ขาดงาน(วัน)', 'OT ปกติ(ชม.)', 'OT วันหยุด(ชม.)', 'เงินเดือนตามสัดส่วน', 'หักขาดงาน', 'หักมาสาย', 'ค่าล่วงเวลา', 'ค่าทำงานวันหยุด', 'เบี้ยขยัน', 'เงินได้อื่น(กรอกเอง)', 'รวมเงินได้', 'ประกันสังคม', 'ภาษีหัก ณ ที่จ่าย(กรอกเอง)', 'หักอื่นๆ(กรอกเอง)', 'เบิกล่วงหน้า(กรอกเอง)', 'เงินได้สุทธิ', 'เกณฑ์เบี้ยขยัน', 'หมายเหตุ(กรอกเอง)', 'สถานะงวด'];
   const MONEY = /เงิน|หัก|ค่า|เบี้ย|รวม|ประกัน|ภาษี/;
+  // ---------- สรุปยอดโอนส่งฝ่ายบัญชี ----------
+  const TH_M = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+  function thMonthName(ym) { const p = String(ym).split('-'); return TH_M[+p[1] - 1] + ' ' + (+p[0] + 543); }
+  function netOf(r) {
+    const n = k => { const v = Number(String(r[k] == null ? '' : r[k]).replace(/[,\s]/g, '')); return isFinite(v) ? v : 0; };
+    const income = n('เงินเดือนตามสัดส่วน') - n('หักขาดงาน') - n('หักมาสาย') + n('ค่าล่วงเวลา') + n('ค่าทำงานวันหยุด') + n('เบี้ยขยัน') + n('เงินได้อื่น(กรอกเอง)');
+    const ded = n('ประกันสังคม') + n('ภาษีหัก ณ ที่จ่าย(กรอกเอง)') + n('หักอื่นๆ(กรอกเอง)') + n('เบิกล่วงหน้า(กรอกเอง)');
+    return { income, ded, net: Math.round((income - ded) * 100) / 100, adv: n('เบิกล่วงหน้า(กรอกเอง)'), bonus: n('เบี้ยขยัน'), other: n('เงินได้อื่น(กรอกเอง)'), base: n('เงินเดือนตามสัดส่วน') };
+  }
+  function renderTransfer(rows) {
+    const box = $('payTransfer');
+    if (!rows.length) { box.classList.add('hide'); return; }
+    const ym = rows[0]['เดือน'], closed = rows.every(r => String(r['สถานะงวด']) === 'ปิดงวด');
+    const S = (DATA && DATA.settings) || {};
+    const co = (S.COMPANY_NAME && S.COMPANY_NAME.value) || 'SUMBAI';
+    let total = 0;
+    const body = rows.map((r, i) => {
+      const x = netOf(r); total += x.net;
+      const parts = [`เงินเดือน ${fmt(x.base)}`];
+      if (x.bonus) parts.push(`+ เบี้ยขยัน ${fmt(x.bonus)}`);
+      if (x.other) parts.push(`+ เงินได้อื่น ${fmt(x.other)}`);
+      const otherIn = x.income - x.base - x.bonus - x.other; if (Math.abs(otherIn) >= 0.01) parts.push(`${otherIn > 0 ? '+' : '−'} OT/วันหยุด/ขาด/สาย ${fmt(Math.abs(otherIn))}`);
+      if (x.adv) parts.push(`− เบิกล่วงหน้า ${fmt(x.adv)}`);
+      const otherDed = x.ded - x.adv; if (otherDed >= 0.01) parts.push(`− หักอื่น/ภาษี/ประกันสังคม ${fmt(otherDed)}`);
+      const acct = String(r['เลขบัญชี'] || '').replace(/^'/, '');
+      return `<tr><td>${i + 1}</td><td><b>${esc(r['ชื่อ'])}</b><div class="muted">${esc(r.EmpID)}</div></td><td>${esc(r['ธนาคาร'] || '-')}</td>
+        <td style="white-space:nowrap;font-variant-numeric:tabular-nums">${acct ? esc(acct) : '<span class="pill bad">ยังไม่มีเลขบัญชี</span>'}</td>
+        <td class="muted" style="font-size:13px">${parts.map(esc).join('<br>')}${r['หมายเหตุ(กรอกเอง)'] ? '<br>📝 ' + esc(r['หมายเหตุ(กรอกเอง)']) : ''}</td>
+        <td style="text-align:right;white-space:nowrap"><b style="font-size:17px">${fmt(x.net)}</b></td></tr>`;
+    }).join('');
+    box.innerHTML = `<div class="row noprint" style="justify-content:space-between;align-items:center;margin-bottom:6px"><h3 style="margin:0">📋 สรุปยอดโอนเงินเดือน (ส่งฝ่ายบัญชี)</h3>
+        <div><button class="btn sm ghost" onclick="copyTransfer()">คัดลอกเป็นข้อความ</button> <button class="btn sm ghost" onclick="printTransfer()">พิมพ์ / PDF</button></div></div>
+      <div id="xferSheet" style="border:1px solid var(--line);border-radius:12px;padding:16px;background:#fff">
+        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline">
+          <div><b style="font-size:18px;color:var(--olive)">${esc(co)}</b><div>สรุปยอดโอนเงินเดือน งวด <b>${thMonthName(ym)}</b></div></div>
+          <div style="text-align:right">${closed ? '<span class="pill ok">ปิดงวดแล้ว · ยอดพร้อมโอน</span>' : '<span class="pill warn">ร่าง · ยังไม่ปิดงวด</span>'}<div class="muted" style="font-size:12px">จัดทำ ${new Date().toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}</div></div>
+        </div>
+        <div class="tscroll" style="margin-top:10px"><table><tr><th>#</th><th>พนักงาน</th><th>ธนาคาร</th><th>เลขบัญชี</th><th>รายละเอียด</th><th style="text-align:right">ยอดโอน (บาท)</th></tr>${body}
+          <tr><th colspan="5" style="text-align:right">รวมยอดโอนทั้งหมด ${rows.length} คน</th><th style="text-align:right;font-size:18px;color:var(--olive)">${fmt(total)}</th></tr></table></div>
+        ${closed ? '' : '<p class="muted" style="margin:8px 0 0;font-size:12px">⚠️ ยอดนี้ยังเป็นร่าง อาจเปลี่ยนได้ถ้ามีการลงเวลาเพิ่ม — แนะนำให้ส่งฝ่ายบัญชีหลังกด "ปิดงวด"</p>'}
+      </div>`;
+    box.classList.remove('hide');
+  }
+  function copyTransfer() {
+    const ym = PAY[0]['เดือน']; let total = 0;
+    const lines = PAY.map((r, i) => { const x = netOf(r); total += x.net; return `${i + 1}. ${r['ชื่อ']} | ${r['ธนาคาร'] || '-'} ${String(r['เลขบัญชี'] || '').replace(/^'/, '') || '(ไม่มีเลขบัญชี)'} | ${fmt(x.net)} บาท${x.adv ? ` (หักเบิกล่วงหน้าแล้ว ${fmt(x.adv)})` : ''}`; });
+    copy(`สรุปยอดโอนเงินเดือน งวด ${thMonthName(ym)}\n` + lines.join('\n') + `\nรวม ${PAY.length} คน = ${fmt(total)} บาท`);
+  }
+  function printTransfer() { document.body.classList.add('printXfer'); window.print(); setTimeout(() => document.body.classList.remove('printXfer'), 500); }
   function renderPay(rows) {
     PAY = rows;
+    renderTransfer(rows);
     $('payEdit').classList.add('hide');
     const closed = rows.length && rows.every(r => String(r['สถานะงวด']) === 'ปิดงวด');
     $('payStatus').innerHTML = !rows.length ? '' : closed
